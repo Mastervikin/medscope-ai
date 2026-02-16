@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ActionCategory {
+  CLINICAL
+  BILLING
+  CODING
+  DOCUMENTATION
+  COMMUNICATION
+}
+
+enum RiskLevel {
+  LOW
+  MODERATE
+  HIGH
+}
+
+enum PatientContext {
+  INPATIENT
+  OUTPATIENT
+  EMERGENCY
+}
+
+enum DecisionStatus {
+  ALLOWED
+  NEEDS_APPROVAL
+  NOT_ALLOWED
+}
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  name         String
+  passwordHash String
+  roleId       String
+  role         Role          @relation(fields: [roleId], references: [id])
+  scenarioLogs ScenarioLog[]
+  generatedConsents GeneratedConsent[] @relation("GeneratedConsentByUser")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model Role {
+  id          String      @id @default(cuid())
+  name        String      @unique
+  description String?
+  users       User[]
+  scopeRules  ScopeRule[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model Action {
+  id                    String         @id @default(cuid())
+  name                  String         @unique
+  category              ActionCategory
+  riskLevel             RiskLevel
+  requiredDocumentation Json
+  escalationContact     String
+  scopeRules            ScopeRule[]
+  scenarioLogs          ScenarioLog[]
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+model ScopeRule {
+  id             String         @id @default(cuid())
+  roleId         String
+  actionId       String
+  patientContext PatientContext
+  country        String
+  state          String?
+  decision       DecisionStatus
+  notes          String?
+  role           Role           @relation(fields: [roleId], references: [id])
+  action         Action         @relation(fields: [actionId], references: [id])
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([roleId, actionId, patientContext, country, state])
+  @@index([roleId, actionId, patientContext, country, state])
+}
+
+model ScenarioLog {
+  id                     String         @id @default(cuid())
+  userId                 String
+  actionId               String
+  scenarioDescription    String
+  actionCategory         ActionCategory
+  patientContext         PatientContext
+  country                String
+  state                  String?
+  decision               DecisionStatus
+  documentationChecklist Json
+  escalationInstructions String
+  roleEvaluated          String
+  createdAt              DateTime       @default(now())
+
+  user   User   @relation(fields: [userId], references: [id])
+  action Action @relation(fields: [actionId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+model ProcedureTemplate {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  name         String
+  description  String
+  procedureBaseRisk Int  @default(1)
+  baseBenefits String[]
+  baseRisks    String[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model HistoryRisk {
+  id               String   @id @default(cuid())
+  key              String   @unique
+  label            String
+  riskStatement    String
+  severityWeight   Int      @default(1)
+  benefitStatement String?
+  promptHint       String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model GeneratedConsent {
+  id                              String   @id @default(cuid())
+  patientName                     String
+  age                             Int
+  guardianName                    String?
+  procedureCode                   String
+  selectedRisks                   String[]
+  generatedText                   String
+  jurisdictionCountry             String   @default("US")
+  jurisdictionState               String?
+  clinicalIndication              String?
+  consentIdentifier               String?
+  riskScore                       Int      @default(0)
+  totalRiskScore                  Int      @default(0)
+  highRiskAcknowledgementRequired Boolean  @default(false)
+  consentVersion                  String   @default("1.0")
+  templateVersion                 String   @default("1.0")
+  generationTimestamp             DateTime @default(now())
+  generatedByUserId               String?
+  generatedByUser                 User?    @relation("GeneratedConsentByUser", fields: [generatedByUserId], references: [id])
+  pdfSha256                       String?
+  createdAt                       DateTime @default(now())
+
+  @@index([generatedByUserId])
+  @@index([jurisdictionCountry, jurisdictionState])
+}
+
+model ConsentClause {
+  id         String   @id @default(cuid())
+  country    String
+  state      String?
+  clauseKey  String
+  title      String?
+  body       String
+  isRequired Boolean  @default(true)
+  isActive   Boolean  @default(true)
+  version    String   @default("1.0")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([country, state, isActive])
+  @@index([clauseKey])
+}

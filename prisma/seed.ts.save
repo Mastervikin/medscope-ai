@@ -1,0 +1,397 @@
+nano prisma/seed.ts
+import bcrypt from "bcryptjs";
+import { PrismaClient } from "@prisma/client";
+
+const prisma = new PrismaClient();
+
+async function main() {
+  const adminRole = await prisma.role.upsert({
+    where: { name: "Admin" },
+    update: {},
+    create: {
+      name: "Admin",
+      description: "System administrator with full control over scope definitions"
+    }
+  });
+
+  const analystRole = await prisma.role.upsert({
+    where: { name: "Analyst" },
+    update: {},
+    create: {
+      name: "Analyst",
+      description: "Medical analyst role for scenario analysis"
+    }
+  });
+
+  const reviewerRole = await prisma.role.upsert({
+    where: { name: "Reviewer" },
+    update: {},
+    create: {
+      name: "Reviewer",
+      description: "Clinical documentation/utilization reviewer"
+    }
+  });
+
+  const actions = [
+    {
+      name: "Initiate provisional coding update",
+      category: "CODING",
+      riskLevel: "MODERATE",
+      requiredDocumentation: ["Encounter Summary", "Code Justification", "Reviewer Notes"],
+      escalationContact: "coding-lead@hospital.in"
+    },
+    {
+      name: "Approve high-value claim correction",
+      category: "BILLING",
+      riskLevel: "HIGH",
+      requiredDocumentation: ["Claim ID", "Correction Rationale", "Finance Approval Note"],
+      escalationContact: "revenue-cycle-head@hospital.in"
+    },
+    {
+      name: "Request additional clinical note",
+      category: "DOCUMENTATION",
+      riskLevel: "LOW",
+      requiredDocumentation: ["Missing Data Points", "Request Timestamp", "Assigned Physician"],
+      escalationContact: "clinical-documentation@hospital.in"
+    },
+    {
+      name: "Share patient case summary over email",
+      category: "COMMUNICATION",
+      riskLevel: "HIGH",
+      requiredDocumentation: ["Purpose of Communication", "Approved Recipient", "Data Minimization Confirmation"],
+      escalationContact: "privacy-officer@hospital.in"
+    },
+    {
+      name: "Initiate emergency care pathway documentation",
+      category: "CLINICAL",
+      riskLevel: "MODERATE",
+      requiredDocumentation: ["Triage Note", "Time of Onset", "Initial Intervention"],
+      escalationContact: "er-supervisor@hospital.in"
+    }
+  ];
+
+  const actionRecords: any[] = [];
+  for (const action of actions) {
+    const record = await prisma.action.upsert({
+      where: { name: action.name },
+      update: {
+        category: action.category,
+        riskLevel: action.riskLevel,
+        requiredDocumentation: action.requiredDocumentation,
+        escalationContact: action.escalationContact
+      },
+      create: action
+    });
+    actionRecords.push(record);
+  }
+
+  const findActionId = (name: string) => actionRecords.find((a) => a.name === name)!.id;
+
+  const rules = [
+    {
+      roleId: analystRole.id,
+      actionId: findActionId("Initiate provisional coding update"),
+      patientContext: "INPATIENT",
+      country: "India",
+      state: "Karnataka",
+      decision: "NEEDS_APPROVAL",
+      notes: "Requires physician co-sign for inpatient coding changes"
+    },
+    {
+      roleId: analystRole.id,
+      actionId: findActionId("Request additional clinical note"),
+      patientContext: "OUTPATIENT",
+      country: "India",
+      state: "",
+      decision: "ALLOWED",
+      notes: "Allowed if request does not include unnecessary PHI"
+    },
+    {
+      roleId: analystRole.id,
+      actionId: findActionId("Share patient case summary over email"),
+      patientContext: "OUTPATIENT",
+      country: "India",
+      state: "",
+      decision: "NOT_ALLOWED",
+      notes: "Use approved internal communication platform only"
+    },
+    {
+      roleId: reviewerRole.id,
+      actionId: findActionId("Approve high-value claim correction"),
+      patientContext: "INPATIENT",
+      country: "India",
+      state: "",
+      decision: "NEEDS_APPROVAL",
+      notes: "Requires physician + finance dual authorization"
+    },
+    {
+      roleId: reviewerRole.id,
+      actionId: findActionId("Initiate emergency care pathway documentation"),
+      patientContext: "EMERGENCY",
+      country: "India",
+      state: "",
+      decision: "ALLOWED",
+      notes: "Reviewer can initiate documentation workflow"
+    }
+  ];
+
+  for (const rule of rules) {
+    await prisma.scopeRule.upsert({
+      where: {
+        roleId_actionId_patientContext_country_state: {
+          roleId: rule.roleId,
+          actionId: rule.actionId,
+          patientContext: rule.patientContext,
+          country: rule.country,
+          state: rule.state
+        }
+      },
+      update: {
+        decision: rule.decision,
+        notes: rule.notes
+      },
+      create: rule
+    });
+  }
+
+  const users = [
+    { email: "admin@medscope.local", name: "System Admin", password: "Admin@123", roleId: adminRole.id },
+    { email: "analyst@medscope.local", name: "Primary Analyst", password: "Analyst@123", roleId: analystRole.id },
+    { email: "reviewer@medscope.local", name: "Clinical Reviewer", password: "Reviewer@123", roleId: reviewerRole.id }
+  ];
+
+  for (const user of users) {
+    const passwordHash = await bcrypt.hash(user.password, 10);
+    await prisma.user.upsert({
+      where: { email: user.email },
+      update: {
+        name: user.name,
+        passwordHash,
+        roleId: user.roleId
+      },
+      create: {
+        email: user.email,
+        name: user.name,
+        passwordHash,
+        roleId: user.roleId
+      }
+    });
+  }
+
+  const procedureTemplates = [
+    {
+      code: "EXTRACTION_SIMPLE",
+      name: "Simple Tooth Extraction",
+      description:
+        "Removal of an erupted tooth under local anesthesia using elevators and forceps.",
+      baseBenefits: [
+        "Relieves pain and infection source",
+        "Prevents further damage to adjacent teeth",
+        "Improves oral health stability"
+      ],
+      baseRisks: [
+        "Bleeding, swelling, and temporary discomfort",
+        "Dry socket",
+        "Need for additional treatment if healing is delayed"
+      ]
+    },
+    {
+      code: "RCT_ANTERIOR",
+      name: "Root Canal Therapy (Anterior Tooth)",
+      description:
+        "Cleaning, shaping, and sealing the infected pulp chamber and canals to preserve the tooth.",
+      baseBenefits: [
+        "Preserves natural tooth structure",
+        "Eliminates pulp infection",
+        "Restores functional chewing"
+      ],
+      baseRisks: [
+        "Post-procedure sensitivity",
+        "Instrument separation or procedural complexity",
+        "Potential need for retreatment"
+      ]
+    },
+    {
+      code: "IMPLANT_SINGLE",
+      name: "Single Tooth Implant",
+      description:
+        "Placement of a titanium implant fixture in the jawbone followed by a crown restoration.",
+      baseBenefits: [
+        "Replaces missing tooth with fixed option",
+        "Preserves bone volume",
+        "Improves speech and mastication"
+      ],
+      baseRisks: [
+        "Surgical infection or inflammation",
+        "Implant failure or poor osseointegration",
+        "Need for grafting or staged procedures"
+      ]
+    }
+  ];
+
+  for (const template of procedureTemplates) {
+    await prisma.procedureTemplate.upsert({
+  where: { code: template.code },
+  update: {
+    name: template.name,
+    description: template.description,
+    baseBenefits: template.baseBenefits,
+    baseRisks: template.baseRisks,
+  },
+  create: {
+    code: template.code,
+    name: template.name,
+    description: template.description,
+    baseBenefits: template.baseBenefits,
+    baseRisks: template.baseRisks,
+   }
+});
+
+  const historyRisks = [
+    {
+      key: "diabetes",
+      label: "Diabetes",
+      riskStatement: "Delayed healing and increased post-operative infection risk.",
+      benefitStatement: "Targeted glycemic coordination can improve healing predictability.",
+      promptHint: "Mention glucose control and post-op monitoring instructions."
+    },
+    {
+      key: "hypertension",
+      label: "Hypertension",
+      riskStatement: "Potential for intraoperative blood pressure fluctuations and bleeding concerns.",
+      benefitStatement: "Optimized blood pressure management supports safer treatment.",
+      promptHint: "Include blood pressure monitoring and medication adherence reminders."
+    },
+    {
+      key: "anticoagulants",
+      label: "Anticoagulant Therapy",
+      riskStatement: "Elevated bleeding risk during and after the procedure.",
+      benefitStatement: "Care planning with physician coordination may reduce bleeding complications.",
+      promptHint: "Reference physician review before medication changes."
+    },
+    {
+      key: "penicillin_allergy",
+      label: "Penicillin Allergy",
+      riskStatement: "Requires non-penicillin antibiotic alternatives if antibiotics are indicated.",
+      benefitStatement: "Allergy-aware prescribing lowers risk of adverse drug reactions.",
+      promptHint: "State allergy-safe medication pathway."
+    },
+    {
+      key: "pregnancy",
+      label: "Pregnancy",
+      riskStatement: "Treatment timing, medications, and imaging must be pregnancy-safe.",
+      benefitStatement: "Adjusted treatment planning can protect maternal and fetal safety.",
+      promptHint: "Include trimester-aware precautions."
+    },
+    {
+      key: "smoker",
+      label: "Current Smoker",
+      riskStatement: "Higher risk of delayed healing, dry socket, and implant failure.",
+      benefitStatement: "Smoking reduction or cessation improves healing outcomes.",
+      promptHint: "Include smoking cessation recommendation around procedure period."
+    }
+  ];
+
+        for (const historyRisk of historyRisks) {
+  await prisma.historyRisk.upsert({
+    where: { key: historyRisk.key },
+    update: {
+      label: historyRisk.label,
+      riskStatement: historyRisk.riskStatement,
+      benefitStatement: historyRisk.benefitStatement,
+      promptHint: historyRisk.promptHint,
+    },
+    create: {
+      key: historyRisk.key,
+      label: historyRisk.label,
+      riskStatement: historyRisk.riskStatement,
+      benefitStatement: historyRisk.benefitStatement,
+      promptHint: historyRisk.promptHint,
+    },
+  });
+}
+
+main()
+  .then(async () => {
+    await prisma.$disconnect();
+  })
+  .catch(async (error) => {
+    console.error(error);
+    await prisma.$disconnect();
+    process.exit(1);
+  });
+  GNU nano 8.5                                                                       prisma/seed.ts                                                                                  
+
+nano prisma/seed.ts
+
+import bcrypt from "bcryptjs";
+
+import { PrismaClient } from "@prisma/client";
+
+
+
+const prisma = new PrismaClient();
+
+
+
+async function main() {
+
+  const adminRole = await prisma.role.upsert({
+
+    where: { name: "Admin" },
+
+    update: {},
+
+    create: {
+
+      name: "Admin",
+
+      description: "System administrator with full control over scope definitions"
+
+    }
+
+  });
+
+
+
+  const analystRole = await prisma.role.upsert({
+
+    where: { name: "Analyst" },
+
+    update: {},
+
+    create: {
+
+      name: "Analyst",
+
+      description: "Medical analyst role for scenario analysis"
+
+    }
+
+  });
+
+
+
+  const reviewerRole = await prisma.role.upsert({
+
+    where: { name: "Reviewer" },
+
+    update: {},
+
+    create: {
+
+      name: "Reviewer",
+
+      description: "Clinical documentation/utilization reviewer"
+
+    }
+
+  });
+
+
+
+  const actions = [
+
+    {
+
+      name: "Initiate provisional coding update",
